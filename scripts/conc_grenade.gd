@@ -6,7 +6,7 @@ extends RigidBody3D
 @export var blast_force: float = 38.0
 @export var upward_bias: float = 0.55
 
-var time_remaining: float
+var time_remaining: float = 0.0
 var is_held: bool = true
 var player_ref: Player = null
 
@@ -15,6 +15,8 @@ var player_ref: Player = null
 
 func _ready() -> void:
 	freeze = true
+	if time_remaining <= 0.0:
+		time_remaining = fuse_time
 
 func init_primed(player: Player) -> void:
 	player_ref = player
@@ -46,7 +48,7 @@ func throw_grenade(direction: Vector3, throw_speed: float) -> void:
 	var inherit := Vector3.ZERO
 	if player_ref and is_instance_valid(player_ref):
 		inherit = player_ref.velocity * 0.5
-	linear_velocity = (direction * throw_speed) + inherit
+	linear_velocity = (direction.normalized() * throw_speed) + inherit
 
 func detonate() -> void:
 	if player_ref and is_instance_valid(player_ref):

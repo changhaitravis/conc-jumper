@@ -12,7 +12,9 @@ var shooter: Player = null
 var _age: float = 0.0
 
 func launch(launch_dir: Vector3, player: Player) -> void:
-	direction = launch_dir.normalized()
+	var norm_dir := launch_dir.normalized()
+	if norm_dir != Vector3.ZERO:
+		direction = norm_dir
 	shooter = player
 	if player:
 		add_collision_exception_with(player)
