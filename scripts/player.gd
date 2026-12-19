@@ -127,7 +127,11 @@ func _accelerate(delta: float, wish_dir: Vector3, max_speed: float, accel: float
 		velocity += wish_dir * accel_speed
 
 func apply_explosion_impulse(explosion_pos: Vector3, max_force: float, radius: float, upward_bias: float = 0.6) -> void:
-	var player_center := global_position + Vector3(0, 0.9, 0)
+	if radius <= 0.0:
+		return
+
+	var center_offset_y: float = collision_shape.position.y if collision_shape else STAND_HEIGHT * 0.5
+	var player_center := global_position + Vector3(0, center_offset_y, 0)
 	var delta_pos := player_center - explosion_pos
 	var distance := delta_pos.length()
 
@@ -143,6 +147,9 @@ func apply_explosion_impulse(explosion_pos: Vector3, max_force: float, radius: f
 
 	velocity += final_impulse
 
+func _get_projectile_parent() -> Node:
+	return get_tree().current_scene if get_tree().current_scene != null else get_tree().root
+
 func start_prime_conc() -> void:
 	if conc_scene == null:
 		return
@@ -150,7 +157,7 @@ func start_prime_conc() -> void:
 		return
 	conc_inventory -= 1
 	var conc = conc_scene.instantiate()
-	get_tree().root.add_child(conc)
+	_get_projectile_parent().add_child(conc)
 	conc.init_primed(self)
 	active_primed_conc = conc
 
@@ -168,18 +175,21 @@ func fire_rocket() -> void:
 	if rocket_scene == null:
 		return
 	var rocket = rocket_scene.instantiate()
-	get_tree().root.add_child(rocket)
+	_get_projectile_parent().add_child(rocket)
 	var spawn_pos := projectile_spawn.global_position
-	var space_state := get_world_3d().direct_space_state
-	var query := PhysicsRayQueryParameters3D.create(
-		camera.global_position,
-		spawn_pos,
-		1,
-		[get_rid()]
-	)
-	var hit := space_state.intersect_ray(query)
-	if not hit.is_empty():
-		spawn_pos = hit.position - (spawn_pos - camera.global_position).normalized() * 0.25
+	var ray_delta := spawn_pos - camera.global_position
+	if ray_delta.length() > 0.001:
+		var space_state := get_world_3d().direct_space_state
+		var query := PhysicsRayQueryParameters3D.create(
+			camera.global_position,
+			spawn_pos,
+			1,
+			[get_rid()]
+		)
+		var hit := space_state.intersect_ray(query)
+		if not hit.is_empty():
+			var dist_to_hit := (hit.position - camera.global_position).length()
+			spawn_pos = camera.global_position + ray_delta.normalized() * maxf(dist_to_hit - 0.25, 0.0)
 	rocket.global_transform = projectile_spawn.global_transform
 	rocket.global_position = spawn_pos
 	rocket.launch(-camera.global_transform.basis.z, self)
