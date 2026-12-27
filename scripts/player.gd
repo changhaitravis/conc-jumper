@@ -15,6 +15,14 @@ extends CharacterBody3D
 @export var mouse_sensitivity: float = 0.002
 @export var max_pitch: float = 89.0
 
+@export_group("Concussion & Shake Effects")
+@export var conc_effect_duration: float = 3.0
+@export var conc_roll_amplitude: float = 0.14
+@export var conc_bob_amplitude: float = 0.045
+@export var conc_shake_offset: float = 0.08
+@export var rocket_shake_duration: float = 0.35
+@export var rocket_shake_offset: float = 0.05
+
 @export_group("Weapons & Abilities")
 @export var conc_scene: PackedScene
 @export var rocket_scene: PackedScene
@@ -37,10 +45,19 @@ var conc_inventory: int = 4
 var active_primed_conc: RigidBody3D = null
 var spawn_checkpoint_transform: Transform3D
 
+var _conc_time_left: float = 0.0
+var _conc_strength: float = 0.0
+var _conc_phase: float = 0.0
+var _rocket_shake_left: float = 0.0
+var _rocket_shake_strength: float = 0.0
+
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	spawn_checkpoint_transform = global_transform
 	conc_inventory = max_concs
+
+func _process(delta: float) -> void:
+	_update_camera_effects(delta)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
@@ -126,7 +143,7 @@ func _accelerate(delta: float, wish_dir: Vector3, max_speed: float, accel: float
 		var accel_speed := minf(accel * max_speed * delta, add_speed)
 		velocity += wish_dir * accel_speed
 
-func apply_explosion_impulse(explosion_pos: Vector3, max_force: float, radius: float, upward_bias: float = 0.6) -> void:
+func apply_explosion_impulse(explosion_pos: Vector3, max_force: float, radius: float, upward_bias: float = 0.6, is_conc: bool = false) -> void:
 	var player_center := global_position + Vector3(0, 0.9, 0)
 	var delta_pos := player_center - explosion_pos
 	var distance := delta_pos.length()
@@ -142,6 +159,57 @@ func apply_explosion_impulse(explosion_pos: Vector3, max_force: float, radius: f
 	var final_impulse: Vector3 = dir * max_force * falloff
 
 	velocity += final_impulse
+
+	if is_conc:
+		_conc_time_left = maxf(_conc_time_left, conc_effect_duration * maxf(falloff, 0.35))
+		_conc_strength = maxf(_conc_strength, clampf(falloff, 0.25, 1.0))
+	else:
+		_rocket_shake_left = maxf(_rocket_shake_left, rocket_shake_duration * maxf(falloff, 0.4))
+		_rocket_shake_strength = maxf(_rocket_shake_strength, clampf(falloff, 0.25, 1.0))
+
+func _update_camera_effects(delta: float) -> void:
+	if camera == null:
+		return
+
+	var target_pos: Vector3 = Vector3.ZERO
+	var target_rot: Vector3 = Vector3.ZERO
+
+	if _conc_time_left > 0.0:
+		_conc_time_left = maxf(_conc_time_left - delta, 0.0)
+		_conc_phase += delta
+		var conc_decay: float = clampf(_conc_time_left / conc_effect_duration, 0.0, 1.0) * _conc_strength
+		target_rot.z += sin(_conc_phase * 2.8) * conc_roll_amplitude * conc_decay
+		target_rot.x += sin(_conc_phase * 4.2 + 0.7) * conc_bob_amplitude * conc_decay
+		target_rot.y += cos(_conc_phase * 3.1) * conc_bob_amplitude * 0.7 * conc_decay
+		var jitter: float = conc_shake_offset * conc_decay * conc_decay
+		target_pos.x += randf_range(-jitter, jitter)
+		target_pos.y += randf_range(-jitter, jitter)
+		if _conc_time_left <= 0.0:
+			_conc_strength = 0.0
+			_conc_phase = 0.0
+
+	if _rocket_shake_left > 0.0:
+		_rocket_shake_left = maxf(_rocket_shake_left - delta, 0.0)
+		var rocket_decay: float = clampf(_rocket_shake_left / rocket_shake_duration, 0.0, 1.0) * _rocket_shake_strength
+		var rocket_jitter: float = rocket_shake_offset * rocket_decay
+		target_pos.x += randf_range(-rocket_jitter, rocket_jitter)
+		target_pos.y += randf_range(-rocket_jitter, rocket_jitter)
+		target_rot.z += randf_range(-0.02, 0.02) * rocket_decay
+		if _rocket_shake_left <= 0.0:
+			_rocket_shake_strength = 0.0
+
+	camera.position = target_pos
+	camera.rotation = target_rot
+
+func _reset_camera_effects() -> void:
+	_conc_time_left = 0.0
+	_conc_strength = 0.0
+	_conc_phase = 0.0
+	_rocket_shake_left = 0.0
+	_rocket_shake_strength = 0.0
+	if camera:
+		camera.position = Vector3.ZERO
+		camera.rotation = Vector3.ZERO
 
 func start_prime_conc() -> void:
 	if conc_scene == null:
@@ -193,3 +261,4 @@ func respawn_at_checkpoint() -> void:
 	conc_inventory = max_concs
 	is_crouching = false
 	_apply_crouch_dimensions()
+	_reset_camera_effects()
